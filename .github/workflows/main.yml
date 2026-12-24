@@ -3,11 +3,7 @@ name: Build VK Messenger APK
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - '**.zip'
-      - '.github/workflows/build-apk.yml'
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,34 +14,33 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Find and extract project ZIP
+      - name: Find and extract ZIP
         run: |
-          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
+          mapfile -t ZIPS < <(find . -maxdepth 2 -type f -name "*.zip")
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No project ZIP found!"
+          if [ "${#ZIPS[@]}" -ne 1 ]; then
+            echo "Expected exactly one project ZIP."
             exit 1
           fi
 
-          echo "Using ZIP: $ZIP_FILE"
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          mkdir extracted
+          unzip -q "${ZIPS[0]}" -d extracted
 
           PROJECT_DIR=$(find extracted -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
             -printf '%h\n' | head -n 1)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "Gradle project not found inside ZIP!"
+            echo "Gradle project not found!"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,12 +48,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -70,16 +64,16 @@ jobs:
           cd "$PROJECT_DIR"
           gradle assembleDebug --no-daemon
 
-      - name: Find APK
+      - name: Collect APK
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/output"
+          mkdir -p output
           find "$PROJECT_DIR" -type f -name "*.apk" \
-            -exec cp {} "$GITHUB_WORKSPACE/output/" \;
+            -exec cp {} output/ \;
 
-          if [ -z "$(ls -A "$GITHUB_WORKSPACE/output")" ]; then
-            echo "APK was not generated!"
+          test -n "$(ls -A output)" || {
+            echo "APK not generated!"
             exit 1
-          fi
+          }
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
